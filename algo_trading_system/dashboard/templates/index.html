@@ -1,0 +1,1608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AlgoGT — Trading Control Center</title>
+<style>
+  /* ── Paper Trading Banner ──────────────────────────────────────────── */
+  .paper-banner {
+    display: none;
+    background: repeating-linear-gradient(
+      45deg,
+      rgba(245,158,11,0.12),
+      rgba(245,158,11,0.12) 10px,
+      rgba(245,158,11,0.05) 10px,
+      rgba(245,158,11,0.05) 20px
+    );
+    border-top: 2px solid var(--yellow);
+    border-bottom: 2px solid var(--yellow);
+    color: var(--yellow);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    text-align: center;
+    padding: 8px;
+    position: sticky;
+    top: 48px;
+    z-index: 99;
+  }
+  .paper-banner.visible { display: block; }
+
+  /* ── Reset & Base ─────────────────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #0d0f14;
+    --surface:   #151820;
+    --border:    #1e2330;
+    --text:      #c9d1e0;
+    --muted:     #4a5568;
+    --accent:    #3b82f6;
+    --green:     #10b981;
+    --red:       #ef4444;
+    --yellow:    #f59e0b;
+    --purple:    #8b5cf6;
+    --font-mono: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+    --font-sans: 'Inter', system-ui, sans-serif;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Layout ───────────────────────────────────────────────────────────── */
+  .shell {
+    display: grid;
+    grid-template-rows: 48px 1fr;
+    min-height: 100vh;
+  }
+
+  /* ── Header ───────────────────────────────────────────────────────────── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .logo {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 2px;
+  }
+
+  .logo span { color: var(--text); }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .pulse-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 6px var(--green);
+    animation: pulse 2s infinite;
+  }
+
+  .pulse-dot.halted {
+    background: var(--red);
+    box-shadow: 0 0 6px var(--red);
+    animation: none;
+  }
+
+  .pulse-dot.healing {
+    background: var(--yellow);
+    box-shadow: 0 0 6px var(--yellow);
+    animation: pulse 1s infinite;
+  }
+
+  .pulse-dot.reconciling {
+    background: var(--purple);
+    box-shadow: 0 0 6px var(--purple);
+    animation: pulse 1s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.3; }
+  }
+
+  #status-label {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .kill-btn {
+    background: transparent;
+    border: 1px solid var(--red);
+    color: var(--red);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .kill-btn:hover { background: rgba(239,68,68,0.15); }
+
+  .start-btn {
+    background: transparent;
+    border: 1px solid var(--green);
+    color: var(--green);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .start-btn:hover { background: rgba(16,185,129,0.15); }
+  .start-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .stop-btn {
+    background: transparent;
+    border: 1px solid var(--yellow);
+    color: var(--yellow);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .stop-btn:hover { background: rgba(245,158,11,0.15); }
+  .stop-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .review-btn {
+    background: transparent;
+    border: 1px solid var(--purple);
+    color: var(--purple);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .review-btn:hover  { background: rgba(139,92,246,0.15); }
+  .review-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* ── Review Modal ─────────────────────────────────────────────────────── */
+  .review-modal {
+    width: min(780px, 95vw);
+    max-height: 88vh;
+  }
+
+  .review-report {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px 16px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text);
+    line-height: 1.7;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 420px;
+    overflow-y: auto;
+  }
+
+  .review-spinner {
+    display: none;
+    text-align: center;
+    padding: 30px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--purple);
+  }
+
+  .review-spinner.visible { display: block; }
+
+  .review-controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .review-controls label {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+  }
+
+  .review-controls input[type=number] {
+    width: 60px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 3px 6px;
+    border-radius: 4px;
+  }
+
+  .review-controls input[type=checkbox] { accent-color: var(--purple); }
+
+  .review-status-badge {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: rgba(139,92,246,0.15);
+    color: var(--purple);
+    border: 1px solid rgba(139,92,246,0.3);
+  }
+
+  /* ── Health Check Panel ────────────────────────────────────────────── */
+  .health-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+  }
+
+  .health-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .health-item {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .health-item-name {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text);
+  }
+
+  .health-status {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-weight: 700;
+  }
+
+  .health-status.healthy {
+    background: rgba(16,185,129,0.15);
+    color: var(--green);
+    border: 1px solid rgba(16,185,129,0.3);
+  }
+
+  .health-status.degraded {
+    background: rgba(245,158,11,0.15);
+    color: var(--yellow);
+    border: 1px solid rgba(245,158,11,0.3);
+  }
+
+  .health-status.critical,
+  .health-status.error,
+  .health-status.halted,
+  .health-status.suspended {
+    background: rgba(239,68,68,0.15);
+    color: var(--red);
+    border: 1px solid rgba(239,68,68,0.3);
+  }
+
+  .health-status.not_wired,
+  .health-status.stale {
+    background: rgba(74,85,104,0.2);
+    color: var(--muted);
+    border: 1px solid rgba(74,85,104,0.3);
+  }
+
+  .health-issues {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: rgba(239,68,68,0.08);
+    border: 1px solid rgba(239,68,68,0.3);
+    border-radius: 6px;
+  }
+
+  .health-issues-title {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--red);
+    margin-bottom: 6px;
+  }
+
+  .health-issues ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  .health-issues li {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text);
+    padding: 3px 0;
+    padding-left: 12px;
+    position: relative;
+  }
+
+  .health-issues li:before {
+    content: '▸';
+    position: absolute;
+    left: 0;
+    color: var(--red);
+  }
+
+  /* ── Main Content ─────────────────────────────────────────────────────── */
+  main {
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    max-width: 1400px;
+    margin: 0 auto;
+    width: 100%;
+  }
+
+  /* ── Metric Cards ─────────────────────────────────────────────────────── */
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .card-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+  }
+
+  .card-value {
+    font-family: var(--font-mono);
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1;
+  }
+
+  .card-value.positive { color: var(--green); }
+  .card-value.negative { color: var(--red); }
+  .card-value.active   { color: var(--green); }
+  .card-value.halted   { color: var(--red); }
+  .card-value.healing  { color: var(--yellow); font-size: 16px; }
+  .card-value.reconciling { color: var(--purple); font-size: 16px; }
+
+  .card-sub {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* ── Section Header ───────────────────────────────────────────────────── */
+  .section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .section-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--muted);
+  }
+
+  #last-update {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  /* ── Trade Feed Table ─────────────────────────────────────────────────── */
+  .table-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  thead th {
+    background: #0d0f14;
+    padding: 10px 14px;
+    text-align: left;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  tbody tr {
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: rgba(59,130,246,0.06); }
+
+  tbody td {
+    padding: 10px 14px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .td-time   { color: var(--muted); font-size: 11px; }
+  .td-symbol { color: var(--accent); font-weight: 600; }
+  .td-price  { color: var(--text); }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+  }
+
+  .badge-BUY  { background: rgba(16,185,129,0.15); color: var(--green); border: 1px solid rgba(16,185,129,0.3); }
+  .badge-SELL { background: rgba(239,68,68,0.15);  color: var(--red);   border: 1px solid rgba(239,68,68,0.3); }
+  .badge-PASS { background: rgba(74,85,104,0.2);   color: var(--muted); border: 1px solid rgba(74,85,104,0.3); }
+
+  .trap-bar-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .trap-bar {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border);
+    width: 60px;
+    overflow: hidden;
+  }
+
+  .trap-bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.3s;
+  }
+
+  .trap-val { font-size: 11px; color: var(--muted); min-width: 28px; }
+
+  .rsi-val { color: var(--text); }
+  .rsi-val.ob { color: var(--red); }
+  .rsi-val.os { color: var(--green); }
+
+  .empty-state {
+    padding: 40px;
+    text-align: center;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  /* ── Modal ────────────────────────────────────────────────────────────── */
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(2px);
+  }
+
+  .modal-overlay.open { display: flex; }
+
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    width: min(640px, 95vw);
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 25px 60px rgba(0,0,0,0.6);
+  }
+
+  .modal-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .modal-title {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--accent);
+  }
+
+  .modal-close {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 18px;
+    cursor: pointer;
+    line-height: 1;
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+
+  .modal-close:hover { background: var(--border); color: var(--text); }
+
+  .modal-body {
+    padding: 20px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .ai-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .ai-field {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+  }
+
+  .ai-field.full { grid-column: 1 / -1; }
+
+  .ai-field-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+
+  .ai-field-value {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text);
+    line-height: 1.5;
+    word-break: break-word;
+  }
+
+  .ai-field-value.big {
+    font-size: 20px;
+    font-weight: 700;
+  }
+
+  .modal-reason {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+
+  /* ── Scrollbar ────────────────────────────────────────────────────────── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- Paper Trading Banner -->
+  <div class="paper-banner" id="paper-banner">
+    &#9888; PAPER TRADING MODE ACTIVE &mdash; NO REAL ORDERS ARE BEING PLACED &#9888;
+  </div>
+
+  <!-- Header -->
+  <header>
+    <div class="logo">ALGO<span>GT</span> &nbsp;//&nbsp; CONTROL CENTER</div>
+    <div class="header-right">
+      <div class="pulse-dot" id="pulse-dot"></div>
+      <span id="status-label">CONNECTING...</span>
+      <button class="start-btn" id="start-btn" onclick="startTrading()" style="display:none">&#9654; START TRADING</button>
+      <button class="stop-btn" id="stop-btn" onclick="stopTrading()" style="display:none">&#9632; STOP TRADING</button>
+      <button class="review-btn" id="review-btn" onclick="openReviewModal()">&#128196; WEEKLY REVIEW</button>
+      <button class="review-btn" id="health-btn" onclick="runDeepHealthCheck()" style="border-color:var(--green);color:var(--green)">&#128269; HEALTH CHECK</button>
+      <button class="kill-btn" onclick="triggerKillSwitch()">&#9632; KILL SWITCH</button>
+    </div>
+  </header>
+
+  <!-- Main -->
+  <main>
+
+    <!-- Metric Cards -->
+    <div class="metrics">
+      <div class="card">
+        <div class="card-label">System Status</div>
+        <div class="card-value active" id="m-status">ACTIVE</div>
+        <div class="card-sub" id="m-kill-reason">&nbsp;</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Trading Status</div>
+        <div class="card-value active" id="m-trading-status">ENABLED</div>
+        <div class="card-sub" id="m-trading-sub">Ready to trade</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Daily P&amp;L</div>
+        <div class="card-value" id="m-pnl">₹0.00</div>
+        <div class="card-sub" id="m-pnl-pct">0.00% of capital</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Account Balance</div>
+        <div class="card-value" id="m-balance">₹1,00,000</div>
+        <div class="card-sub">starting capital</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Trades Taken</div>
+        <div class="card-value" id="m-trades">0</div>
+        <div class="card-sub" id="m-trade-sub">0 BUY · 0 SELL</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Total Signals</div>
+        <div class="card-value" id="m-signals">0</div>
+        <div class="card-sub" id="m-pass-sub">0 passed</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Pass Rate</div>
+        <div class="card-value" id="m-pass-rate">—</div>
+        <div class="card-sub">trap filter efficiency</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Market Regime (15m)</div>
+        <div class="card-value" id="m-regime" style="font-size: 18px; color: var(--accent);">UNKNOWN</div>
+        <div class="card-sub" id="m-regime-sub" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Pending AI analysis...</div>
+      </div>
+    </div>
+
+    <!-- Health Check Panel -->
+    <div class="health-panel">
+      <div class="section-header" style="margin-bottom: 0;">
+        <div class="section-title">&#9881; SYSTEM HEALTH CHECK</div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="health-status" id="overall-health-status">CHECKING...</span>
+          <span style="font-family: var(--font-mono); font-size: 10px; color: var(--muted);" id="health-timestamp">—</span>
+        </div>
+      </div>
+      
+      <!-- Data Flow Summary -->
+      <div style="margin-top: 12px; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px;">
+        <div style="font-size: 9px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 8px;">SYSTEM STATUS <span id="health-mode-badge" style="padding:1px 6px;border-radius:3px;font-size:8px;margin-left:6px;background:rgba(74,85,104,0.2);color:var(--muted);border:1px solid rgba(74,85,104,0.3)">PASSIVE</span></div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px;">
+          <div style="padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px;">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+              <div class="pulse-dot" id="upstox-dot" style="width: 8px; height: 8px;"></div>
+              <span style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--text);">UPSTOX API</span>
+            </div>
+            <div style="font-family: var(--font-mono); font-size: 10px; color: var(--muted);" id="upstox-status">Checking...</div>
+            <div style="font-family: var(--font-mono); font-size: 9px; color: var(--muted); margin-top: 2px;" id="upstox-detail"></div>
+          </div>
+          <div style="padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px;">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+              <div class="pulse-dot" id="ai-dot" style="width: 8px; height: 8px;"></div>
+              <span style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--text);" id="ai-name">AI ENGINE</span>
+            </div>
+            <div style="font-family: var(--font-mono); font-size: 10px; color: var(--muted);" id="ai-status">Checking...</div>
+            <div style="font-family: var(--font-mono); font-size: 9px; color: var(--muted); margin-top: 2px;" id="ai-detail"></div>
+          </div>
+          <div style="padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px;">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+              <div class="pulse-dot" id="pipeline-dot" style="width: 8px; height: 8px;"></div>
+              <span style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--text);">DATA PIPELINE</span>
+            </div>
+            <div style="font-family: var(--font-mono); font-size: 10px; color: var(--muted);" id="pipeline-status">Checking...</div>
+            <div style="font-family: var(--font-mono); font-size: 9px; color: var(--muted); margin-top: 2px;" id="pipeline-detail"></div>
+          </div>
+          <div style="padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px;">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+              <div class="pulse-dot" id="db-dot" style="width: 8px; height: 8px;"></div>
+              <span style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--text);">DATABASE</span>
+            </div>
+            <div style="font-family: var(--font-mono); font-size: 10px; color: var(--muted);" id="db-status">Checking...</div>
+            <div style="font-family: var(--font-mono); font-size: 9px; color: var(--muted); margin-top: 2px;" id="db-detail"></div>
+          </div>
+        </div>
+      </div>
+      
+      <div class="health-grid" id="health-grid">
+        <div class="empty-state" style="grid-column: 1 / -1; padding: 20px;">Loading health check...</div>
+      </div>
+      <div class="health-issues" id="health-issues" style="display: none;">
+        <div class="health-issues-title">&#9888; ISSUES DETECTED</div>
+        <ul id="health-issues-list"></ul>
+      </div>
+    </div>
+
+    <!-- Open Positions -->
+    <div style="margin-bottom: 20px;">
+      <div class="section-header">
+        <div class="section-title">&#9632; Open Positions</div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Symbol</th>
+              <th>Side</th>
+              <th>Qty</th>
+              <th>Entry</th>
+              <th>Current</th>
+              <th>Unrealised P&amp;L</th>
+              <th>SL</th>
+              <th>Target</th>
+            </tr>
+          </thead>
+          <tbody id="pos-body">
+            <tr><td colspan="8" class="empty-state">No open positions</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Trade Feed -->
+    <div>
+      <div class="section-header">
+        <div class="section-title">&#9632; Live Signal Feed</div>
+        <div id="last-update">—</div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time (IST)</th>
+              <th>Symbol</th>
+              <th>Price</th>
+              <th>VWAP</th>
+              <th>RSI</th>
+              <th>ATR</th>
+              <th>Buy Press.</th>
+              <th>AI Stance</th>
+              <th>Trap Prob</th>
+              <th>Action</th>
+              <th>Qty</th>
+              <th>Paper Net P&amp;L</th>
+              <th>Paper Costs</th>
+            </tr>
+          </thead>
+          <tbody id="feed-body">
+            <tr><td colspan="13" class="empty-state">Waiting for data...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- Weekly Review Modal -->
+<div class="modal-overlay" id="review-overlay" onclick="closeReviewModal(event)">
+  <div class="modal review-modal">
+    <div class="modal-header">
+      <div class="modal-title">&#128196; WEEKLY SELF-CORRECTION REVIEW</div>
+      <button class="modal-close" onclick="closeReviewModalDirect()">&#10005;</button>
+    </div>
+    <div class="modal-body">
+
+      <!-- Controls -->
+      <div class="review-controls">
+        <label>Lookback days:</label>
+        <input type="number" id="review-days" value="7" min="1" max="90">
+        <label style="margin-left:8px">
+          <input type="checkbox" id="review-dryrun"> Dry run (no Gemini calls)
+        </label>
+        <button class="review-btn" id="review-run-btn" onclick="runWeeklyReview()">
+          &#9654; Run Review
+        </button>
+        <span class="review-status-badge" id="review-badge" style="display:none"></span>
+      </div>
+
+      <!-- Spinner -->
+      <div class="review-spinner" id="review-spinner">
+        &#9679; Analysing losing trades with Gemini AI...<br>
+        <small style="color:var(--muted)">This may take 30-60 seconds depending on trade count.</small>
+      </div>
+
+      <!-- Report output -->
+      <div>
+        <div style="font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:6px">
+          Last Report
+          <span id="review-last-run" style="margin-left:8px;color:var(--muted)"></span>
+        </div>
+        <div class="review-report" id="review-report">No report yet. Click "Run Review" to generate.</div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- AI Brain Modal -->
+<div class="modal-overlay" id="modal-overlay" onclick="closeModal(event)">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="modal-title">AI REASONING — —</div>
+      <button class="modal-close" onclick="closeModalDirect()">&#10005;</button>
+    </div>
+    <div class="modal-body">
+      <div class="ai-grid">
+        <div class="ai-field full">
+          <div class="ai-field-label">General Stance / Regime</div>
+          <div class="ai-field-value big" id="ai-stance">—</div>
+        </div>
+        <div class="ai-field">
+          <div class="ai-field-label">Headline Sentiment</div>
+          <div class="ai-field-value" id="ai-sentiment">—</div>
+        </div>
+        <div class="ai-field">
+          <div class="ai-field-label">Confidence Score</div>
+          <div class="ai-field-value big" id="ai-conf">—</div>
+        </div>
+        <div class="ai-field">
+          <div class="ai-field-label">Trap Probability</div>
+          <div class="ai-field-value big" id="ai-trap">—</div>
+        </div>
+        <div class="ai-field">
+          <div class="ai-field-label">RSI Threshold</div>
+          <div class="ai-field-value big" id="ai-rsi-thresh">—</div>
+        </div>
+        <div class="ai-field full" id="ai-retail-box">
+          <div class="ai-field-label">Retail Expected Action</div>
+          <div class="ai-field-value" id="ai-retail">—</div>
+        </div>
+        <div class="ai-field full" id="ai-inst-box">
+          <div class="ai-field-label">Institutional Expected Action</div>
+          <div class="ai-field-value" id="ai-inst">—</div>
+        </div>
+        <div class="ai-field full">
+          <div class="ai-field-label">AI Reasoning</div>
+          <div class="ai-field-value" id="ai-reasoning">—</div>
+        </div>
+      </div>
+      <div class="modal-reason" id="modal-signal-reason"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ── State ──────────────────────────────────────────────────────────────────
+  let lastRowCount = 0;
+
+  // ── Utilities ──────────────────────────────────────────────────────────────
+  function fmtPrice(v) {
+    if (v == null) return '—';
+    return '₹' + parseFloat(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  }
+
+  function fmtNum(v, dec=2) {
+    if (v == null) return '—';
+    return parseFloat(v).toFixed(dec);
+  }
+
+  function utcToIST(isoStr) {
+    if (!isoStr) return '—';
+    const d = new Date(isoStr);
+    // UTC+5:30
+    const ist = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
+    return ist.toISOString().replace('T', ' ').substring(0, 19);
+  }
+
+  function trapColor(v) {
+    if (v >= 70) return '#ef4444';
+    if (v >= 40) return '#f59e0b';
+    return '#10b981';
+  }
+
+  function rsiClass(v) {
+    if (v > 68) return 'ob';
+    if (v < 32) return 'os';
+    return '';
+  }
+
+  // ── Fetch system status ────────────────────────────────────────────────────
+  async function fetchStatus() {
+    try {
+      const r = await fetch('/api/system_status');
+      const d = await r.json();
+
+      const dot    = document.getElementById('pulse-dot');
+      const lbl    = document.getElementById('status-label');
+
+      let currentStatus = 'HALTED';
+      let dotClass = ' halted';
+      let cardClass = 'halted';
+      
+      if (d.kill_switch) {
+          currentStatus = 'HALTED';
+      } else if (!d.system_active) {
+          currentStatus = 'INACTIVE';
+      } else if (d.healing_active) {
+          currentStatus = 'HEALING DATA LOOP';
+          dotClass = ' healing';
+          cardClass = 'healing';
+      } else if (d.reconciling_active) {
+          currentStatus = 'RECONCILING BROKER';
+          dotClass = ' reconciling';
+          cardClass = 'reconciling';
+      } else {
+          currentStatus = 'ACTIVE';
+          dotClass = '';
+          cardClass = 'active';
+      }
+
+      dot.className = 'pulse-dot' + dotClass;
+      lbl.textContent = currentStatus;
+
+      // Update start/stop buttons
+      const startBtn = document.getElementById('start-btn');
+      const stopBtn = document.getElementById('stop-btn');
+      
+      if (d.kill_switch) {
+        startBtn.style.display = 'none';
+        stopBtn.style.display = 'none';
+      } else if (d.trading_enabled) {
+        startBtn.style.display = 'none';
+        stopBtn.style.display = 'inline-block';
+      } else {
+        startBtn.style.display = 'inline-block';
+        stopBtn.style.display = 'none';
+      }
+
+      // Trading status card
+      const tradingStatus = document.getElementById('m-trading-status');
+      const tradingSub = document.getElementById('m-trading-sub');
+      if (d.kill_switch) {
+        tradingStatus.textContent = 'HALTED';
+        tradingStatus.className = 'card-value halted';
+        tradingSub.textContent = 'Kill switch active';
+      } else if (d.trading_enabled) {
+        tradingStatus.textContent = 'ENABLED';
+        tradingStatus.className = 'card-value active';
+        tradingSub.textContent = 'Ready to trade';
+      } else {
+        tradingStatus.textContent = 'PAUSED';
+        tradingStatus.className = 'card-value healing';
+        tradingSub.textContent = 'Manually stopped';
+      }
+
+      // Paper trading banner
+      const banner = document.getElementById('paper-banner');
+      if (d.paper_mode) {
+        banner.classList.add('visible');
+        document.title = '[PAPER] AlgoGT — Trading Control Center';
+      } else {
+        banner.classList.remove('visible');
+      }
+
+      const mStatus = document.getElementById('m-status');
+      mStatus.textContent = currentStatus;
+      mStatus.className   = 'card-value ' + cardClass;
+
+      document.getElementById('m-kill-reason').textContent = d.kill_reason || '\u00a0';
+
+      const pnl    = parseFloat(d.daily_pnl || 0);
+      const pnlEl  = document.getElementById('m-pnl');
+      pnlEl.textContent = (pnl >= 0 ? '+' : '') + fmtPrice(pnl);
+      pnlEl.className   = 'card-value ' + (pnl >= 0 ? 'positive' : 'negative');
+      document.getElementById('m-pnl-pct').textContent =
+        (pnl >= 0 ? '+' : '') + fmtNum(d.daily_pnl_pct, 2) + '% of capital';
+
+      document.getElementById('m-balance').textContent = fmtPrice(d.balance);
+      document.getElementById('m-trades').textContent  = d.trades_taken || 0;
+      document.getElementById('m-trade-sub').textContent =
+        (d.buys || 0) + ' BUY · ' + (d.sells || 0) + ' SELL';
+      document.getElementById('m-signals').textContent = d.total_signals || 0;
+      document.getElementById('m-pass-sub').textContent = (d.passes || 0) + ' passed';
+
+      const passRate = d.total_signals > 0
+        ? Math.round((d.passes / d.total_signals) * 100) + '%'
+        : '—';
+      document.getElementById('m-pass-rate').textContent = passRate;
+
+      if (d.regime) {
+        document.getElementById('m-regime').textContent = d.regime.regime || 'UNKNOWN';
+        let sub = `Trap Bias: ${d.regime.trap_bias}% | RSI: ${d.regime.rsi_threshold}`;
+        if (d.regime.reasoning) {
+            sub += ' — ' + d.regime.reasoning;
+        }
+        if (d.regime.stale) {
+            sub += ' (STALE)';
+        }
+        document.getElementById('m-regime-sub').textContent = sub;
+      }
+
+    } catch(e) {
+      document.getElementById('status-label').textContent = 'DB ERROR';
+      console.error(e);
+    }
+  }
+
+  // ── Fetch trade feed ───────────────────────────────────────────────────────
+  async function fetchFeed() {
+    try {
+      const r    = await fetch('/api/latest_trades');
+      const rows = await r.json();
+
+      if (rows.length === lastRowCount && lastRowCount > 0) return; // no change
+      lastRowCount = rows.length;
+
+      const tbody = document.getElementById('feed-body');
+
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="13" class="empty-state">No signals yet — run seed_db.py or start the engine.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = rows.map(row => {
+        const ai      = row.ai_context || {};
+        const trap    = ai.is_trap_probability ?? row.trap_prob ?? 0;
+        const stance  = ai.recommended_stance  || row.ai_stance || '—';
+        const rsi     = parseFloat(row.rsi_14 || 50);
+        const bp      = row.buy_pressure != null ? (parseFloat(row.buy_pressure) * 100).toFixed(0) + '%' : '—';
+        const color   = trapColor(trap);
+        const fillW   = Math.min(trap, 100);
+
+        const symbol  = (row.instrument_key || '').replace('NSE_EQ|', '').replace('NSE_FO|', '');
+        const qty     = row.quantity ? row.quantity : '—';
+
+        return `<tr onclick='openModal(${JSON.stringify(JSON.stringify(row))})'>
+          <td class="td-time">${utcToIST(row.timestamp)}</td>
+          <td class="td-symbol">${symbol}</td>
+          <td class="td-price">${fmtPrice(row.close)}</td>
+          <td>${fmtPrice(row.vwap)}</td>
+          <td><span class="rsi-val ${rsiClass(rsi)}">${fmtNum(rsi, 1)}</span></td>
+          <td>${fmtNum(row.atr_14, 2)}</td>
+          <td>${bp}</td>
+          <td style="color:var(--purple)">${stance}</td>
+          <td>
+            <div class="trap-bar-wrap">
+              <div class="trap-bar">
+                <div class="trap-bar-fill" style="width:${fillW}%;background:${color}"></div>
+              </div>
+              <span class="trap-val" style="color:${color}">${trap}</span>
+            </div>
+          </td>
+          <td><span class="badge badge-${row.final_action}">${row.final_action}</span></td>
+          <td style="color:var(--muted)">${qty}</td>
+          <td style="color:${(row.paper_net_pnl || 0) >= 0 ? 'var(--green)' : 'var(--red)'}; font-weight:600;">
+            ${row.paper_net_pnl != null ? (row.paper_net_pnl >= 0 ? '+' : '') + fmtPrice(row.paper_net_pnl) : '—'}
+          </td>
+          <td style="color:var(--muted)">
+            ${row.paper_costs != null ? fmtPrice(row.paper_costs) : '—'}
+          </td>
+        </tr>`;
+      }).join('');
+
+      document.getElementById('last-update').textContent =
+        'Updated ' + new Date().toLocaleTimeString('en-IN');
+
+    } catch(e) {
+      console.error('Feed fetch error:', e);
+    }
+  }
+
+  // ── Modal ──────────────────────────────────────────────────────────────────
+  function openModal(rowJson) {
+    const row = JSON.parse(rowJson);
+    const ai  = row.ai_context || {};
+
+    const symbol = (row.instrument_key || '').replace('NSE_EQ|', '').replace('NSE_FO|', '');
+    document.getElementById('modal-title').textContent =
+      'AI REASONING — ' + symbol + ' @ ' + utcToIST(row.timestamp);
+
+    const sent = ai.headline_sentiment || '—';
+    const sentEl = document.getElementById('ai-sentiment');
+    sentEl.textContent = sent;
+    sentEl.style.color = sent === 'Positive' ? 'var(--green)' : sent === 'Negative' ? 'var(--red)' : 'var(--text)';
+
+    const isV2 = ai.hasOwnProperty('regime');
+    const stance = isV2 ? ai.regime : (ai.recommended_stance || '—');
+    const stanceEl = document.getElementById('ai-stance');
+    stanceEl.textContent = stance;
+    stanceEl.style.color = (stance === 'Follow' || stance.includes('BULL')) ? 'var(--green)' 
+                         : (stance === 'Fade' || stance.includes('BEAR') || stance === 'AVOID') ? 'var(--red)' 
+                         : 'var(--yellow)';
+
+    const trap = ai.is_trap_probability ?? (ai.trap_bias ?? '—');
+    const trapEl = document.getElementById('ai-trap');
+    trapEl.textContent = trap + (trap !== '—' ? '%' : '');
+    trapEl.style.color = trapColor(parseInt(trap) || 0);
+
+    const conf = ai.confidence_score ?? (ai.confidence ?? '—');
+    const confEl = document.getElementById('ai-conf');
+    confEl.textContent = conf + (conf !== '—' ? '%' : '');
+    confEl.style.color = parseInt(conf) >= 60 ? 'var(--green)' : parseInt(conf) >= 40 ? 'var(--yellow)' : 'var(--red)';
+
+    const rsiThresh = ai.rsi_threshold || '—';
+    document.getElementById('ai-rsi-thresh').textContent = rsiThresh;
+
+    const retailBox = document.getElementById('ai-retail-box');
+    const instBox = document.getElementById('ai-inst-box');
+    if (isV2) {
+      retailBox.style.display = 'none';
+      instBox.style.display = 'none';
+    } else {
+      retailBox.style.display = 'block';
+      instBox.style.display = 'block';
+      document.getElementById('ai-retail').textContent = ai.retail_expected_action || '—';
+      document.getElementById('ai-inst').textContent   = ai.institutional_expected_action || '—';
+    }
+
+    document.getElementById('ai-reasoning').textContent = ai.reasoning || '—';
+    document.getElementById('modal-signal-reason').textContent = 'Signal reason: ' + (row.reason || '—');
+
+    document.getElementById('modal-overlay').classList.add('open');
+  }
+
+  function closeModal(e) {
+    if (e.target === document.getElementById('modal-overlay')) closeModalDirect();
+  }
+
+  function closeModalDirect() {
+    document.getElementById('modal-overlay').classList.remove('open');
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      closeModalDirect();
+      closeReviewModalDirect();
+    }
+  });
+
+  // ── Kill switch ────────────────────────────────────────────────────────────
+  async function triggerKillSwitch() {
+    if (!confirm('Trigger the Kill Switch? This will halt all trading immediately.')) return;
+    try {
+      const r = await fetch('/api/kill_switch', { method: 'POST' });
+      const d = await r.json();
+      alert(d.message || 'Done.');
+      fetchStatus();
+    } catch(e) {
+      alert('Error triggering kill switch.');
+    }
+  }
+
+  // ── Weekly Review ──────────────────────────────────────────────────────────
+  let _reviewPollTimer = null;
+
+  function openReviewModal() {
+    document.getElementById('review-overlay').classList.add('open');
+    fetchReviewStatus();  // load last report immediately on open
+  }
+
+  function closeReviewModal(e) {
+    if (e.target === document.getElementById('review-overlay')) closeReviewModalDirect();
+  }
+
+  function closeReviewModalDirect() {
+    document.getElementById('review-overlay').classList.remove('open');
+    if (_reviewPollTimer) { clearInterval(_reviewPollTimer); _reviewPollTimer = null; }
+  }
+
+  async function runWeeklyReview() {
+    const days   = parseInt(document.getElementById('review-days').value) || 7;
+    const dryRun = document.getElementById('review-dryrun').checked;
+
+    if (!confirm(`Run weekly review for the last ${days} days${dryRun ? ' (DRY RUN)' : ''}?`)) return;
+
+    document.getElementById('review-run-btn').disabled = true;
+    document.getElementById('review-spinner').classList.add('visible');
+    _setBadge('RUNNING...', 'var(--yellow)');
+
+    try {
+      const r = await fetch('/api/weekend_review', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({days, dry_run: dryRun}),
+      });
+      const d = await r.json();
+      if (r.status === 409) {
+        _setBadge('ALREADY RUNNING', 'var(--yellow)');
+        return;
+      }
+      // Poll for completion every 3 seconds
+      _reviewPollTimer = setInterval(fetchReviewStatus, 3000);
+    } catch(e) {
+      _setBadge('ERROR', 'var(--red)');
+      document.getElementById('review-run-btn').disabled = false;
+      document.getElementById('review-spinner').classList.remove('visible');
+    }
+  }
+
+  async function fetchReviewStatus() {
+    try {
+      const r = await fetch('/api/weekend_review/status');
+      const d = await r.json();
+
+      // Update last run timestamp
+      if (d.last_run) {
+        document.getElementById('review-last-run').textContent =
+          '— ' + new Date(d.last_run).toLocaleString('en-IN');
+      }
+
+      // Update report text
+      if (d.report) {
+        document.getElementById('review-report').textContent = d.report;
+      }
+
+      if (d.running) {
+        _setBadge('RUNNING...', 'var(--yellow)');
+        document.getElementById('review-spinner').classList.add('visible');
+        document.getElementById('review-run-btn').disabled = true;
+      } else {
+        document.getElementById('review-spinner').classList.remove('visible');
+        document.getElementById('review-run-btn').disabled = false;
+
+        if (d.last_result !== null) {
+          const ok = d.last_result.exit_code === 0;
+          _setBadge(ok ? 'COMPLETE' : 'FAILED', ok ? 'var(--green)' : 'var(--red)');
+          // Stop polling once done
+          if (_reviewPollTimer) { clearInterval(_reviewPollTimer); _reviewPollTimer = null; }
+        } else {
+          // No run yet
+          const badge = document.getElementById('review-badge');
+          badge.style.display = 'none';
+        }
+      }
+    } catch(e) {
+      console.error('Review status fetch error:', e);
+    }
+  }
+
+  function _setBadge(text, color) {
+    const b = document.getElementById('review-badge');
+    b.style.display = 'inline-block';
+    b.style.color   = color;
+    b.style.borderColor = color;
+    b.style.background  = color.replace(')', ',0.1)').replace('var(', 'rgba(').replace('#','rgba(').replace(')', ',0.1)');
+    b.textContent = text;
+  }
+
+  async function fetchOpenPositions() {
+    try {
+      const r = await fetch('/api/open_positions');
+      const d = await r.json();
+      const tbody = document.getElementById('pos-body');
+      
+      if (!d || !d.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No open positions</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = d.map(pos => {
+        const pnl = pos.unrealised_pnl || 0;
+        const pnlStr = (pnl >= 0 ? '+' : '') + fmtPrice(pnl);
+        const pnlColor = pnl >= 0 ? 'var(--green)' : 'var(--red)';
+        
+        return `<tr>
+          <td class="td-symbol">${pos.instrument_key.replace('NSE_EQ|', '').replace('NSE_FO|', '')}</td>
+          <td><span class="badge badge-${pos.side}">${pos.side}</span></td>
+          <td>${pos.quantity}</td>
+          <td class="td-price">${fmtPrice(pos.entry_price)}</td>
+          <td class="td-price">${fmtPrice(pos.current_price)}</td>
+          <td style="color:${pnlColor}; font-weight:700;">${pnlStr}</td>
+          <td style="color:var(--muted)">${fmtPrice(pos.stop_loss)}</td>
+          <td style="color:var(--muted)">${fmtPrice(pos.target)}</td>
+        </tr>`;
+      }).join('');
+    } catch(e) {
+      console.error('Open positions fetch error:', e);
+    }
+  }
+
+  // ── Health Check ───────────────────────────────────────────────────────────
+  // Passive: auto-polled, reads in-memory state only, zero API calls
+  // Deep:    manual button only, real API pings to Claude/Upstox
+
+  async function fetchHealthCheck() {
+    try {
+      const r = await fetch('/api/health_check');
+      const h = await r.json();
+      renderHealthData(h);
+    } catch(e) {
+      console.error('Health check fetch error:', e);
+      document.getElementById('overall-health-status').textContent = 'ERROR';
+      document.getElementById('overall-health-status').className = 'health-status error';
+    }
+  }
+
+  async function runDeepHealthCheck() {
+    const btn = document.getElementById('health-btn');
+    btn.disabled = true;
+    btn.textContent = '⏳ CHECKING...';
+    try {
+      const r = await fetch('/api/health_check/deep', { method: 'POST' });
+      const h = await r.json();
+      renderHealthData(h);
+    } catch(e) {
+      console.error('Deep health check error:', e);
+      alert('Health check failed: ' + e.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🔍 HEALTH CHECK';
+    }
+  }
+
+  function renderHealthData(h) {
+      // Mode badge
+      const modeBadge = document.getElementById('health-mode-badge');
+      if (h.mode === 'deep') {
+        modeBadge.textContent = 'DEEP ✓';
+        modeBadge.style.background = 'rgba(16,185,129,0.15)';
+        modeBadge.style.color = 'var(--green)';
+        modeBadge.style.borderColor = 'rgba(16,185,129,0.3)';
+      } else {
+        modeBadge.textContent = 'PASSIVE';
+        modeBadge.style.background = 'rgba(74,85,104,0.2)';
+        modeBadge.style.color = 'var(--muted)';
+        modeBadge.style.borderColor = 'rgba(74,85,104,0.3)';
+      }
+      
+      // Update overall status
+      const statusEl = document.getElementById('overall-health-status');
+      statusEl.textContent = h.overall_status.toUpperCase();
+      statusEl.className = 'health-status ' + h.overall_status;
+      
+      // Update timestamp
+      document.getElementById('health-timestamp').textContent = 
+        new Date(h.timestamp).toLocaleTimeString('en-IN');
+      
+      // Update data flow indicators
+      const dataFlow = h.data_flow || {};
+      const components = h.components || {};
+      
+      // Upstox API
+      const upstoxComp = components.upstox_api || {};
+      const upstoxDot = document.getElementById('upstox-dot');
+      const upstoxStatus = document.getElementById('upstox-status');
+      const upstoxDetail = document.getElementById('upstox-detail');
+      
+      if (upstoxComp.api_available && upstoxComp.ws_connected && dataFlow.upstox_sending_data) {
+        upstoxDot.className = 'pulse-dot';
+        upstoxStatus.textContent = '✓ API ONLINE & SENDING DATA';
+        upstoxStatus.style.color = 'var(--green)';
+        upstoxDetail.textContent = `Last data: ${upstoxComp.last_data_ago_sec}s ago | Status: ${upstoxComp.api_status_code}`;
+      } else if (upstoxComp.api_available && !upstoxComp.ws_connected) {
+        upstoxDot.className = 'pulse-dot healing';
+        upstoxStatus.textContent = '⚠ API ONLINE, WS NOT CONNECTED';
+        upstoxStatus.style.color = 'var(--yellow)';
+        upstoxDetail.textContent = `API Status: ${upstoxComp.api_status_code} | WebSocket: Not running`;
+      } else if (!upstoxComp.api_available) {
+        upstoxDot.className = 'pulse-dot halted';
+        upstoxStatus.textContent = '✗ API UNAVAILABLE';
+        upstoxStatus.style.color = 'var(--red)';
+        upstoxDetail.textContent = upstoxComp.error || 'Connection failed';
+      } else {
+        upstoxDot.className = 'pulse-dot halted';
+        upstoxStatus.textContent = '✗ NO DATA';
+        upstoxStatus.style.color = 'var(--red)';
+        upstoxDetail.textContent = `Last data: ${upstoxComp.last_data_ago_sec}s ago`;
+      }
+      
+      // AI Engine (dynamic based on AI_PROVIDER)
+      const aiComp = components.gemini_ai || components.grok_ai || components.anthropic_ai || {};
+      const aiProvider = aiComp.provider || 'unknown';
+      const aiName = aiProvider.toUpperCase() + ' AI';
+      const aiDot = document.getElementById('ai-dot');
+      const aiStatus = document.getElementById('ai-status');
+      const aiDetail = document.getElementById('ai-detail');
+      const aiNameEl = document.getElementById('ai-name');
+      
+      aiNameEl.textContent = aiName;
+      
+      if (aiComp.api_available && dataFlow.ai_running) {
+        aiDot.className = 'pulse-dot';
+        aiStatus.textContent = '✓ API ONLINE & RUNNING';
+        aiStatus.style.color = 'var(--green)';
+        aiDetail.textContent = `Model: ${aiComp.model || 'N/A'} | Regime: ${aiComp.regime || 'N/A'}`;
+      } else if (aiComp.api_available && aiComp.stale) {
+        aiDot.className = 'pulse-dot healing';
+        aiStatus.textContent = '⚠ API ONLINE, REGIME STALE';
+        aiStatus.style.color = 'var(--yellow)';
+        aiDetail.textContent = `Regime >15min old | Last: ${aiComp.regime || 'N/A'}`;
+      } else if (!aiComp.api_available) {
+        aiDot.className = 'pulse-dot halted';
+        aiStatus.textContent = '✗ API UNAVAILABLE';
+        aiStatus.style.color = 'var(--red)';
+        aiDetail.textContent = aiComp.error || 'Connection failed';
+      } else {
+        aiDot.className = 'pulse-dot healing';
+        aiStatus.textContent = '⚠ NOT INITIALIZED';
+        aiStatus.style.color = 'var(--yellow)';
+        aiDetail.textContent = 'Engine not wired';
+      }
+      
+      // Data Pipeline
+      const stitcherComp = components.data_stitcher || {};
+      const pipelineDot = document.getElementById('pipeline-dot');
+      const pipelineStatus = document.getElementById('pipeline-status');
+      const pipelineDetail = document.getElementById('pipeline-detail');
+      
+      if (dataFlow.data_pipeline_active) {
+        pipelineDot.className = 'pulse-dot';
+        pipelineStatus.textContent = '✓ ACTIVE';
+        pipelineStatus.style.color = 'var(--green)';
+        pipelineDetail.textContent = `Ticks: ${stitcherComp.ticks_received || 0} | Candles: ${stitcherComp.candles_closed || 0} | Drop: ${stitcherComp.drop_rate_pct || 0}%`;
+      } else {
+        pipelineDot.className = 'pulse-dot halted';
+        pipelineStatus.textContent = '✗ INACTIVE';
+        pipelineStatus.style.color = 'var(--red)';
+        pipelineDetail.textContent = 'No ticks received';
+      }
+      
+      // Database
+      const dbComp = components.database || {};
+      const dbDot = document.getElementById('db-dot');
+      const dbStatus = document.getElementById('db-status');
+      const dbDetail = document.getElementById('db-detail');
+      
+      if (dataFlow.database_recording) {
+        dbDot.className = 'pulse-dot';
+        dbStatus.textContent = '✓ RECORDING';
+        dbStatus.style.color = 'var(--green)';
+        dbDetail.textContent = `Today's signals: ${dbComp.today_signals || 0}`;
+      } else if (dbComp.status === 'healthy') {
+        dbDot.className = 'pulse-dot healing';
+        dbStatus.textContent = '⚠ CONNECTED, NO SIGNALS';
+        dbStatus.style.color = 'var(--yellow)';
+        dbDetail.textContent = 'Waiting for first signal';
+      } else {
+        dbDot.className = 'pulse-dot halted';
+        dbStatus.textContent = '✗ ERROR';
+        dbStatus.style.color = 'var(--red)';
+        dbDetail.textContent = dbComp.error || 'Connection failed';
+      }
+      
+      // Update component grid
+      const grid = document.getElementById('health-grid');
+      
+      if (Object.keys(components).length === 0) {
+        grid.innerHTML = '<div class="empty-state" style="grid-column: 1 / -1; padding: 20px;">No health data available</div>';
+        return;
+      }
+      
+      grid.innerHTML = Object.entries(components).map(([name, comp]) => {
+        // Skip the main API components as they're shown above
+        if (name === 'upstox_api' || name === 'grok_ai' || name === 'gemini_ai' || name === 'anthropic_ai' || name === 'data_stitcher' || name === 'database') {
+          return '';
+        }
+        
+        const displayName = name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+        let details = '';
+        
+        // Add component-specific details
+        if (comp.open_positions !== undefined) {
+          details = ` (${comp.open_positions} open)`;
+        } else if (comp.reconcile_count !== undefined) {
+          details = ` (${comp.reconcile_count} checks)`;
+        } else if (comp.gap_heals !== undefined) {
+          details = ` (${comp.gap_heals} heals)`;
+        }
+        
+        return `<div class="health-item">
+          <span class="health-item-name">${displayName}${details}</span>
+          <span class="health-status ${comp.status}">${comp.status.toUpperCase()}</span>
+        </div>`;
+      }).filter(x => x).join('');
+      
+      // Update issues list
+      const issuesDiv = document.getElementById('health-issues');
+      const issuesList = document.getElementById('health-issues-list');
+      
+      if (h.issues && h.issues.length > 0) {
+        issuesDiv.style.display = 'block';
+        issuesList.innerHTML = h.issues.map(issue => `<li>${issue}</li>`).join('');
+      } else {
+        issuesDiv.style.display = 'none';
+      }
+  }
+
+  // ── Trading Controls ───────────────────────────────────────────────────────
+  async function startTrading() {
+    if (!confirm('Start trading? The system will resume taking new trades.')) return;
+    
+    try {
+      const r = await fetch('/api/trading/start', { method: 'POST' });
+      const d = await r.json();
+      
+      if (r.ok) {
+        alert(d.message || 'Trading started');
+        fetchStatus();
+        fetchHealthCheck();
+      } else {
+        alert(d.message || 'Failed to start trading');
+      }
+    } catch(e) {
+      alert('Error starting trading: ' + e.message);
+    }
+  }
+
+  async function stopTrading() {
+    if (!confirm('Stop trading? No new trades will be taken, but existing positions will be monitored.')) return;
+    
+    try {
+      const r = await fetch('/api/trading/stop', { method: 'POST' });
+      const d = await r.json();
+      
+      if (r.ok) {
+        alert(d.message || 'Trading stopped');
+        fetchStatus();
+        fetchHealthCheck();
+      } else {
+        alert(d.message || 'Failed to stop trading');
+      }
+    } catch(e) {
+      alert('Error stopping trading: ' + e.message);
+    }
+  }
+
+  // ── Polling ────────────────────────────────────────────────────────────────
+  async function tick() {
+    await Promise.all([fetchStatus(), fetchFeed(), fetchOpenPositions(), fetchHealthCheck()]);
+  }
+
+  tick();
+  setInterval(tick, 5000);
+</script>
+</body>
+</html>

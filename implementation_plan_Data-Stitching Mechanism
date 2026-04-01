@@ -1,0 +1,49 @@
+# Data-Stitching Mechanism (The Data-Hole Mitigation)
+
+This plan details the architectural upgrades to solve the second lethal threat: **Indicator Corruption**. When the Upstox WebSocket drops connection and eventually reconnects, the bot loses the intervening market ticks. Appending new ticks immediately creates deformed, Frankenstein-like candles that permanently corrupt rolling indicators (RSI, VWAP, Buy Pressure) for the remainder of the active technical window.
+
+To fix this, we will introduce a **Data-Stitching Recovery Protocol** that pauses execution, fires a historical block request to Upstox for the missing time gap, and injects those raw candles directly into the `FeatureEngine` pipeline before live execution resumes.
+
+## User Review Required
+
+> [!WARNING]
+> This upgrade requires the system to temporarily halt live signal evaluation upon reconnecting while making a blocking REST request for historical data. Depending on API latency, the system may be "down" for an additional 0.5 - 2 seconds post-reconnect. Please confirm this brief pause is an acceptable trade-off for indicator accuracy.
+
+## Proposed Changes
+
+---
+
+### Core Transport Layer (UpstoxWSClient)
+
+We need the client to recognize when it is recovering from a crash vs. a fresh startup, and we need to fetch the historical gap.
+
+#### [MODIFY] [websocket_client.py](file:///e:/Algo_trading/algo_trading_system/core/websocket_client.py)
+- **Add Historical Extractor**: Add `_fetch_missing_candles(instrument_key, from_time, to_time)` using `upstox_client.HistoryApi` to retrieve the missing 1-minute historical candles.
+- **Update `_connect_loop()`**: 
+  - Add a flag `is_reconnect=False` tracker.
+  - When the loop catches a disconnect exception and sleeps its backoff period, it flags `is_reconnect = True`.
+  - When `{_run_session()}` successfully re-establishes the WS connection, if `is_reconnect == True`, the system initiates the Data-Stitching protocol for every instrument in the `WATCHLIST` before listening to the live WS stream.
+- **Queue Historical Candles**: The `UpstoxWSClient` will format the fetched historical candles to match the standard dictionary schema and push them directly to the `candle_queue` so the `candle_pipeline` processes them normally.
+
+### Engine Layer (FeatureEngine)
+
+The `FeatureEngine` is already completely stateless for older data—it simply takes the next closed candle sequentially. However, to prevent unintended consequences from duplicated data if the gap calculation slightly overflows, we need an idempotency check.
+
+#### [MODIFY] [feature_engine.py](file:///e:/Algo_trading/algo_trading_system/features/feature_engine.py)
+- **Time-Series Idempotency**: Inside `ingest()`, check the incoming `candle["open_time"]` against `state.last_features["open_time"]`. If the incoming candle is older than or exactly perfectly matches the last processed candle time, explicitly drop it to prevent duplicating volume/metrics from historical overlap.
+
+## Open Questions
+
+> [!IMPORTANT]
+> The Upstox historical API has significantly stricter rate limits than the execution API. If you have 50 instruments in your watchlist and a WebSocket timeout occurs, querying the historical API for 50 instruments back-to-back immediately might trigger a `429 Too Many Requests` ban. 
+> 
+> *My recommendation as CRO: Instead of fetching missing data for all 50 tickers, we should only stitch the datagap for instruments that currently have OPEN POSITIONS. For flat instruments, we simply perform an `engine.reset_session()` and let them rebuild indicators natively from scratch, sacrificing the immediate setup but prioritizing server stability. Do you agree?*
+
+## Verification Plan
+
+### Automated Tests
+- We will insert a simulated 2-minute `asyncio.sleep()` directly into the WebSocket parser stream during Paper Mode. We'll then trace the logs to ensure the bot fetches the missing historical payload, pushes it to `FeatureEngine`, and successfully drops overlapping minutes.
+
+### Manual Verification
+1. I will boot the system in Paper mode.
+2. I will manually turn off the network adapter to force a disconnect exception, reconnect it, and verify the console prints the `[STITCHING]` logs before generating new real-time signals.
